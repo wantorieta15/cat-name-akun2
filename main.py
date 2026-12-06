@@ -8,27 +8,66 @@ import os
 
 ENTRY = "Router. He sits on the Wi-Fi box every night at 9 PM. The internet dies. He purrs. I named the problem, not the cat."
 
-
-def validate(text):
-    """Gate: one non-blank line, 1-280 characters."""
-    assert text and not text.isspace(), "entry must not be blank"
-    assert "\n" not in text, "entry must be a single line"
-    assert 1 <= len(text) <= 280, "entry must be 1-280 chars, got %d" % len(text)
+MIN_LENGTH = 1
+MAX_LENGTH = 280
 
 
-def output_dir():
+def validate_entry(text):
+    """Gate: one non-blank single line, 1-280 characters, valid UTF-8.
+
+    Raises SystemExit with a clear message on any failure so a bad
+    entry can never be written silently.
+    """
+    if not isinstance(text, str):
+        raise SystemExit("entry must be a str, got %s" % type(text).__name__)
+    if not text or text.isspace():
+        raise SystemExit("entry must not be blank")
+    if "\n" in text or "\r" in text:
+        raise SystemExit("entry must be a single line")
+    if not MIN_LENGTH <= len(text) <= MAX_LENGTH:
+        raise SystemExit(
+            "entry must be %d-%d chars, got %d" % (MIN_LENGTH, MAX_LENGTH, len(text))
+        )
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise SystemExit("entry must be valid UTF-8: %s" % exc)
+    return text
+
+
+def build_output(text):
+    """Return the exact validated entry text to write (no trailing newline)."""
+    return validate_entry(text)
+
+
+def resolve_output_dir():
+    """Output dir from MAKEFUN_OUTPUT_DIR, defaulting to /output."""
     return os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
 
 
+class EntryWriter:
+    """Writes the validated entry to entry.txt with mode 0644."""
+
+    def __init__(self, out_dir):
+        self.out_dir = out_dir
+
+    @property
+    def path(self):
+        return os.path.join(self.out_dir, "entry.txt")
+
+    def write(self, text):
+        content = build_output(text)
+        os.makedirs(self.out_dir, exist_ok=True)
+        with open(self.path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+        os.chmod(self.path, 0o644)
+        return self.path, len(content)
+
+
 def main():
-    validate(ENTRY)
-    out_dir = output_dir()
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(ENTRY)
-    os.chmod(path, 0o644)
-    print("wrote %s (%d chars)" % (path, len(ENTRY)))
+    writer = EntryWriter(resolve_output_dir())
+    path, size = writer.write(ENTRY)
+    print("wrote %s (%d chars)" % (path, size))
 
 
 if __name__ == "__main__":
